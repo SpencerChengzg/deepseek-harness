@@ -21,21 +21,63 @@ kind: "package-bundle"
 <a id="use-this-package"></a>
 ## 使用本包
 
-### 从源码开始测试
+### 从源码运行微信搜索
 
-准备 macOS、微信、Xcode 命令行工具、Node.js 26.13.1 和 pnpm 11.28.5。使用完整仓库，保留隐藏目录 `.agents/`。本机运行器检查 `/Applications/Ollama.app` 的版本是否为 0.40.25。先在本机安装支持图片的模型，默认标签为 `qwen3.8:27b-mlx`。在仓库根目录执行以下命令。
+微信搜索通过 DSH 的 macOS 应用菜单打开。已有本仓库的开发环境和默认模型时，可直接从第 2 步开始。所有命令都在完整仓库根目录执行，保留隐藏目录 `.agents/`。
+
+#### 1. 准备本机模型
+
+默认 [MLX 模型](https://ollama.com/library/qwen3.8:27b-mlx) 使用 Apple 芯片。安装微信和 [Ollama 0.40.25](https://github.com/ollama/ollama/releases/tag/v0.40.25)，将 Ollama 放入“应用程序”。插件严格检查服务版本。在终端 A 启动下载用的服务。若已有服务占用端口，先退出 Ollama。
 
 ```sh
-pnpm install
+OLLAMA_HOST=127.0.0.1:11434 OLLAMA_MODELS="$HOME/.ollama/models" /Applications/Ollama.app/Contents/Resources/ollama serve
+```
+
+在终端 B 下载并检查模型。确认输出包含 `vision` 后，在终端 A 按 Ctrl+C 停止服务。插件查询时会自行启动本机进程。
+
+```sh
+ollama_bin=/Applications/Ollama.app/Contents/Resources/ollama
+OLLAMA_HOST=127.0.0.1:11434 "$ollama_bin" pull qwen3.8:27b-mlx
+OLLAMA_HOST=127.0.0.1:11434 "$ollama_bin" show qwen3.8:27b-mlx
+```
+
+#### 2. 安装依赖并启动 DSH
+
+使用 Node.js 26.13.1 和 pnpm 11.28.5。若缺少 Xcode 命令行工具，执行 `xcode-select --install` 并完成安装。若缺少 pnpm，执行 `npm install -g pnpm@11.28.5`。
+
+```sh
+node --version
+pnpm --version
+pnpm install --frozen-lockfile
 pnpm --filter @deepseek-ai/dsh-desktop exec install-electron
 printf '%s\n' "$PWD/packages/experimental/wechat-search"
 DSH_WECHAT_SEARCH=1 pnpm run dev:desktop
 ```
 
-1. 在 Desktop 的「插件」中启用 Computer Use。在「添加插件」中粘贴上面打印的绝对路径，确认安装并启用「微信搜索」。Desktop 配置由应用管理。环境变量只关闭调试端口，不会安装插件。
-2. 完全退出开发应用。在同一仓库根目录执行 `DSH_WECHAT_SEARCH=1 pnpm run start:desktop`。启动脚本会为已选用 Computer Use 的开发配置自动准备或复用本机签名。每人使用自己的密钥，无需复制他人的证书或开发目录。源码有改动时改用上面的 `dev:desktop` 命令重新构建。
-3. 登录微信，打开一个工作区会话。从 macOS 应用菜单选择**搜索微信**。按提示为 Computer Use 辅助程序开启辅助功能，并在搜索窗口确认微信访问。无需屏幕录制。看不到菜单时检查两个插件是否启用、启动命令是否带有环境变量。
-4. 从微信侧栏选一个聊天，在「搜索微信」窗口输入聊天名称和想查的文字或图片内容。提交后，对照原消息核对结果和来源。更多场景见[业务测试计划](../../../mai-specs/999-wechat-search-summary/test/TEST_PLAN.md)。
+#### 3. 在 DSH 启用插件
+
+首次使用时，在「插件」中启用 Computer Use。点击「添加插件」，粘贴上面打印的绝对路径，确认安装并启用「微信搜索」。保留默认模型配置即可。`DSH_WECHAT_SEARCH=1` 只关闭调试端口，安装和启用由 DSH 插件页管理。
+
+用 ⌘Q 完全退出 DSH，再执行下面的命令。启动脚本会为已启用 Computer Use 的开发环境自动准备或复用本机签名。每位开发者使用自己的密钥。以后可直接用此命令启动，源码改动后用第 2 步的 `dev:desktop` 命令重新构建。
+
+```sh
+DSH_WECHAT_SEARCH=1 pnpm run start:desktop
+```
+
+#### 4. 验证插件和实际搜索
+
+在另一个终端中使用相同的 `DSH_HOME` 设置运行自检。默认无需设置该变量。
+
+```sh
+pnpm --filter @deepseek-ai/dsh-wechat-search run verify:local
+```
+
+自检读取 DSH 开发配置，检查两个插件是否已选用，导入构建好的微信搜索包，并用默认模型识别测试文字和图片。成功时依次显示 `OK: Both plugins selected`、`OK: text` 和 `OK: image`。缺少配置或插件时回到第 3 步，模型不可用时核对第 1 步的版本和标签。自检不访问微信，也无法确认运行中的 DSH 已加载插件。
+
+1. 登录微信，打开 DSH 工作区会话。在 macOS 应用菜单中选择**搜索微信**。能打开搜索窗口即表示 DSH 已加载插件。缺少入口时检查第 3 步的启用状态和启动命令。
+2. 选择微信侧栏可见的聊天，在搜索窗口提交“在【聊天名称】里查找与【主题】相关的文字或图片。”将括号内容替换为自己的聊天名称和已知主题。
+3. 按提示在 macOS「系统设置 → 隐私与安全性 → 辅助功能」中允许 Computer Use 辅助程序，并在搜索窗口确认微信访问。这两项授权需要本人操作，无需屏幕录制权限。
+4. 核对结果中的内容和来源时间。测试图片时选一张可以打开的原图，确认窗口显示图片识别进度和图片检索状态。模型可能误读数字，时间和编号请对照原图核实。更多场景见[业务测试计划](../../../mai-specs/999-wechat-search-summary/test/TEST_PLAN.md)。
 
 ### 查询与排查
 
@@ -45,7 +87,7 @@ DSH_WECHAT_SEARCH=1 pnpm run dev:desktop
 
 选择聊天时核对可见列表名称和当前聊天标题，优先使用精确名称，其次接受唯一的忽略字母大小写匹配。名称有歧义时需要输入精确拼写。未指定会话时，插件最多读取侧栏前五项并标明覆盖有限。
 
-查询示例：“在【聊天名称】里查找与【主题】相关的文字或图片。”把括号里的内容换成自己的聊天名称和主题。也可以加上时间范围，按本地消息日期筛选，包含首尾两天。结果标注的起止日期只表示读到的最早和最晚消息。
+查询可以加上时间范围，按本地消息日期筛选，包含首尾两天。结果标注的起止日期只表示读到的最早和最晚消息。
 
 读取失败时，对话框显示当前操作、原因和恢复建议，并在可用时标明目标聊天和诊断码。图片处理分别报告打开预览、另存为、选择目录、保存和解码、本机识别这五个步骤的故障，不显示原生错误原文。重新提交会清除旧提示、汇总和来源。
 

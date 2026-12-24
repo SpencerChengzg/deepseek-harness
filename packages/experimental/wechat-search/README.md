@@ -21,21 +21,63 @@ An installable macOS Desktop bundle that searches WeChat history and summarizes 
 <a id="use-this-package"></a>
 ## Use this package
 
-### Test from a source checkout
+### Run WeChat search from source
 
-Use macOS with WeChat, Xcode Command Line Tools, Node.js 26.13.1 and pnpm 11.28.5. Keep the full checkout, including the hidden `.agents/` directory. The runner checks for Ollama 0.40.25 at `/Applications/Ollama.app`. Install a local vision model first. The default tag is `qwen3.8:27b-mlx`. Run these commands from the repository root.
+Open WeChat search from the DSH application menu on macOS. If you already have this checkout’s development environment and default model, start at step 2. Run all commands from the repository root and keep the hidden `.agents/` directory.
+
+#### 1. Prepare the local model
+
+The default [MLX model](https://ollama.com/library/qwen3.8:27b-mlx) uses Apple silicon. Install WeChat and place [Ollama 0.40.25](https://github.com/ollama/ollama/releases/tag/v0.40.25) in Applications. The plugin checks the exact server version. Start a server for the download in terminal A. Quit Ollama first if it already occupies the port.
 
 ```sh
-pnpm install
+OLLAMA_HOST=127.0.0.1:11434 OLLAMA_MODELS="$HOME/.ollama/models" /Applications/Ollama.app/Contents/Resources/ollama serve
+```
+
+Download and check the model in terminal B. Look for `vision` in the output, then press Ctrl+C in terminal A. The plugin starts its own local process for each search.
+
+```sh
+ollama_bin=/Applications/Ollama.app/Contents/Resources/ollama
+OLLAMA_HOST=127.0.0.1:11434 "$ollama_bin" pull qwen3.8:27b-mlx
+OLLAMA_HOST=127.0.0.1:11434 "$ollama_bin" show qwen3.8:27b-mlx
+```
+
+#### 2. Install dependencies and start DSH
+
+Use Node.js 26.13.1 and pnpm 11.28.5. If needed, run `xcode-select --install` and finish installing Xcode Command Line Tools. If pnpm is missing, run `npm install -g pnpm@11.28.5`.
+
+```sh
+node --version
+pnpm --version
+pnpm install --frozen-lockfile
 pnpm --filter @deepseek-ai/dsh-desktop exec install-electron
 printf '%s\n' "$PWD/packages/experimental/wechat-search"
 DSH_WECHAT_SEARCH=1 pnpm run dev:desktop
 ```
 
-1. Enable Computer Use under **Plugins** in Desktop. In **Add plugin**, paste the absolute path printed above, install the package and enable WeChat search. Desktop manages its own profile. The environment variable turns off debug endpoints and does not install plugins.
-2. Quit the development app completely. Run `DSH_WECHAT_SEARCH=1 pnpm run start:desktop` from the same repository root. With Computer Use selected, the launcher prepares or reuses a local signing identity. Each developer has their own key. Keep certificates and development directories private. After changing source files, rebuild with the earlier `dev:desktop` command.
-3. Sign in to WeChat and open a workspace conversation. Choose **Search WeChat** from the macOS application menu. If prompted, grant Accessibility to the Computer Use helper and confirm WeChat access in the search window. Screen Recording is unnecessary. If the menu item is missing, check both plugins and the launch environment variable.
-4. Choose a chat in the WeChat sidebar. In **Search WeChat**, enter the chat name and describe the text or image you want to find. Submit the query and check the result and its source against the original message. See the [acceptance plan](../../../mai-specs/999-wechat-search-summary/test/TEST_PLAN.md) for more scenarios.
+#### 3. Enable the plugin in DSH
+
+On first use, enable Computer Use under **Plugins**. Select **Add plugin**, paste the absolute path printed above, confirm installation and enable WeChat search. Keep the default model settings. `DSH_WECHAT_SEARCH=1` only disables debug endpoints. DSH manages installation and activation through the Plugins page.
+
+Quit DSH with ⌘Q and run the following command. With Computer Use enabled, the launcher prepares or reuses a local signing identity. Each developer uses their own key. Use this command for subsequent launches and rebuild with the `dev:desktop` command in step 2 after source changes.
+
+```sh
+DSH_WECHAT_SEARCH=1 pnpm run start:desktop
+```
+
+#### 4. Verify the plugin and run a search
+
+Run the check in another terminal with the same `DSH_HOME` setting. Leave it unset by default.
+
+```sh
+pnpm --filter @deepseek-ai/dsh-wechat-search run verify:local
+```
+
+The check reads the DSH development profile, checks both plugin selections, imports the built WeChat search package and tests the default model with synthetic text and an image. Expect `OK: Both plugins selected`, `OK: text` and `OK: image` in order. For a missing profile or plugin, revisit step 3. For an unavailable model, check the version and tag in step 1. This check has no access to WeChat and cannot confirm that the running DSH host loaded the plugin.
+
+1. Sign in to WeChat and open a DSH workspace conversation. Choose **Search WeChat** from the macOS application menu. An open search dialog confirms that DSH loaded the plugin. If the entry is missing, check activation and the launch command in step 3.
+2. Pick a visible chat in the WeChat sidebar. In the dialog, submit “Find text or images about [topic] in [chat name].” Substitute a known topic and the exact chat name.
+3. When prompted, grant the Computer Use helper access in macOS **System Settings → Privacy & Security → Accessibility** and confirm WeChat access in the dialog. Both approvals require user interaction. Screen Recording is unnecessary.
+4. Compare the result and source time with the original message. For an image, choose an accessible original and check image recognition progress and search status. The model can misread digits, so verify times and numbers against the original. See the [acceptance plan](../../../mai-specs/999-wechat-search-summary/test/TEST_PLAN.md) for more scenarios.
 
 ### Search and troubleshooting
 
@@ -45,7 +87,7 @@ The search dialog shows the active stage and elapsed time while a query runs. Wh
 
 Chat selection uses the observed sidebar names and current chat title, prefers an exact name, then accepts a unique match that ignores letter case. Ambiguous names require the exact spelling. Without a named chat, the reader takes up to five visible sidebar entries and flags limited coverage.
 
-Try “Find text or images about [topic] in [chat name].” Replace the placeholders with your own topic and chat name. An optional date range applies to local message dates and includes both endpoints. The displayed range gives the earliest and latest observed messages.
+An optional date range applies to local message dates and includes both endpoints. The displayed range gives the earliest and latest observed messages.
 
 The dialog identifies the failed operation, cause, target chat and diagnostic code when available, with a recovery step. Image diagnostics distinguish opening the preview, opening Save As, selecting a folder, saving and decoding the file, and local recognition. Native error text stays private. Resubmitting clears the previous notice, summary and sources.
 

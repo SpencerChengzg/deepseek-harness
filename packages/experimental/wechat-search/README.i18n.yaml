@@ -17,12 +17,24 @@
 /wechat-search/use-this-package:
   en: bbff250eba0f1b89
   zh: 0a618f05cc88ee2b
-/wechat-search/use-this-package/test-from-a-source-checkout:
-  en: 7e7dced01aa517a2
-  zh: 5c2dfa12edef45cf
+/wechat-search/use-this-package/run-wechat-search-from-source:
+  en: 584fb263ba5436f5
+  zh: 8bbce83e36e92732
+/wechat-search/use-this-package/run-wechat-search-from-source/1-prepare-the-local-model:
+  en: 5ca203d8b1af3470
+  zh: 05cf5c555f4c7db3
+/wechat-search/use-this-package/run-wechat-search-from-source/2-install-dependencies-and-start-dsh:
+  en: 346cb44591f8a45b
+  zh: fa125812d3df015f
+/wechat-search/use-this-package/run-wechat-search-from-source/3-enable-the-plugin-in-dsh:
+  en: 25a30d24a2decf39
+  zh: e053b66797072387
+/wechat-search/use-this-package/run-wechat-search-from-source/4-verify-the-plugin-and-run-a-search:
+  en: 047d25b70bb68811
+  zh: 5a93a4417c167f5d
 /wechat-search/use-this-package/search-and-troubleshooting:
-  en: 6e90530a413d7a2f
-  zh: 2ee148a6e14bf84d
+  en: 311a1b6eb95a7647
+  zh: d6a48d99a19e2968
 /wechat-search/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90

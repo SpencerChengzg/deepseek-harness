@@ -4,6 +4,7 @@
   "version": "0.2.3-alpha.2",
   "type": "module",
   "license": "MIT",
+  "scripts": { "verify:local": "node --import tsx/esm scripts/verify-local.mjs" },
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
   "exports": {
