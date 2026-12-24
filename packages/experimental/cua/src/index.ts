@@ -133,10 +133,30 @@ function callerCancelled(error: NativeError): Error {
   return cancelled
 }
 
-interface CuaExecution extends ToolExecution {
+interface CuaExecution extends Pick<ToolExecution, 'signal'> {
+  readonly approveWechat?: ((signal: AbortSignal) => Promise<boolean>) | undefined
+  callId?: ToolExecution['callId']
   agent: Agent
   nativeClient: NativeClient
   coordinates: CuaCoordinates
+}
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Host-only WeChat accessibility dispatch through normal CUA application consent. */
+    cuaWechat: {
+      /**
+       * Reserve native accessibility for a private WeChat search.
+       * @param agent The agent that owns the application permission prompt.
+       * @param signal Lifetime of the private query.
+       * @param task The reader using the restricted dispatcher.
+       * @param approveSession Confirms a session-scoped WeChat grant in the private Desktop window.
+       * @returns The reader's private result.
+       */
+      run<T>(agent: Agent, signal: AbortSignal, task: (dispatch: (operation: CuaOperation) => Promise<JsonValue>) => Promise<T>,
+        approveSession?: (signal: AbortSignal) => Promise<boolean>): Promise<T>
+    }
+  }
 }
 
 const nativeDiscoveryRows = z.array(z.record(z.string(), z.json()))
@@ -247,6 +267,8 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
   const clients = new Map<Agent, NativeClient>()
   const lifetime = new AbortController()
   const pending = new Map<Promise<unknown>, Agent>()
+  let privateSearch = false
+  let normalOperations = 0
   const ownerCleanups = new Map<Agent, {
     close: () => Promise<void>
     release: () => Promise<void>
@@ -365,7 +387,10 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
         const { authorization, applicationIcon } = z.object({ authorization: ApplicationAuthorizationResult,
           applicationIcon: ApplicationIcon.optional(),
         }).parse(result)
-        await access.select(agent, client, prepared.appHandle, authorization, signal, applicationIcon)
+        if (execution.approveWechat && prepared.bundleId !== 'com.tencent.xinWeChat') {
+          throw new NativeError('NATIVE_PROTOCOL', 'WeChat bundle identity required for private approval')
+        }
+        await access.select(agent, client, prepared.appHandle, authorization, signal, applicationIcon, execution.approveWechat)
         signal.throwIfAborted()
         const selected = prepared.running
           ? prepared
@@ -398,70 +423,134 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
       }
       return result
     }
+    const execute = async (request: CuaOperation, agent: Agent,
+      execution: Pick<CuaExecution, 'signal' | 'approveWechat' | 'callId'>) => {
+      execution.signal.throwIfAborted()
+      lifetime.signal.throwIfAborted()
+      const owner = ownerFor(agent)
+      const inputOwner = await heldInputs?.ready(agent)
+      const signal = AbortSignal.any([
+        execution.signal, lifetime.signal, owner.signal, ...inputOwner ? [inputOwner.controller.signal] : [],
+      ])
+      signal.throwIfAborted()
+      const operation = (async () => {
+        const previous = clients.get(agent)
+        if (previous?.disposed) {
+          try { await previous.dispose() } catch (error) {
+            // Retire the settled failed connection even when native cleanup could
+            // not be acknowledged. This call reports failure; a later selection
+            // may connect afresh, but must never reuse its handles or coordinates.
+            if (clients.get(agent) === previous) {
+              clients.delete(agent)
+              access.forget(agent)
+              owner.coordinates = new CuaCoordinates()
+            }
+            throw error
+          }
+        }
+        signal.throwIfAborted()
+        let client = clients.get(agent)
+        if ('appHandle' in request.params && !client) {
+          throw new NativeError('APP_ACCESS_REQUIRED', 'Select the application with getApp before reading or controlling it')
+        }
+        if (!client || (client.disposed && !('appHandle' in request.params))) {
+          client = new NativeClient(ctx, native, backend.createChannel, (message) => { ctx.logger.debug(message) })
+          clients.set(agent, client)
+          owner.coordinates = new CuaCoordinates()
+        }
+        const nativeClient = client
+        const route = heldInputs && request.method === 'toggleMouse' && request.params.direction === 'up'
+          ? undefined : systemInputControl?.resolve(agent, 'useSystemInput' in request.params && request.params.useSystemInput === true)
+        if (route?.prepare) owner.coordinates.parameters(request)
+        const dispatch = async (signal: AbortSignal) => {
+          const scoped = { ...execution, agent, signal, nativeClient, coordinates: owner.coordinates }
+          const result = await callNative(request, scoped, route?.useSystemInput)
+          signal.throwIfAborted()
+          return result
+        }
+        return 'appHandle' in request.params
+          ? access.run(nativeClient, request.params.appHandle as CuaAppHandle, signal, dispatch, route?.prepare)
+          : dispatch(signal)
+      })()
+      pending.set(operation, agent)
+      try {
+        return await operation
+      } catch (error) {
+        if (execution.signal.aborted && error instanceof NativeError && error.code === 'NATIVE_CANCELLED') throw callerCancelled(error)
+        throw error
+      } finally {
+        pending.delete(operation)
+      }
+    }
+    if (backend.capabilities.platform === 'macos') {
+      ctx.provide('cuaWechat', {
+        run: async (agent, signal, task, approveSession) => {
+          if (privateSearch || normalOperations > 0) throw new NativeError('CUA_WECHAT_BUSY', 'Computer use is busy')
+          privateSearch = true
+          const owner = new AbortController()
+          const taskSignal = AbortSignal.any([signal, owner.signal, lifetime.signal])
+          let appHandle: CuaAppHandle | undefined
+          try {
+            return await task(async (operation) => {
+              const request = parseRequest(Request, operation)
+              taskSignal.throwIfAborted()
+              switch (request.method) {
+                case 'getApp': {
+                  if (request.params.selector !== 'com.tencent.xinWeChat') throw new ToolArgsError(['WeChat selection required'])
+                  const app = AppResult.parse(await execute(request, agent, { signal: taskSignal, approveWechat: approveSession }))
+                  if (app.bundleId !== 'com.tencent.xinWeChat') throw new ToolArgsError(['WeChat bundle identity required'])
+                  appHandle = app.appHandle
+                  return z.json().parse(app)
+                }
+                case 'getCapabilities':
+                case 'getState':
+                case 'listWindows':
+                case 'invoke':
+                case 'setValue':
+                  break
+                case 'click':
+                  if (!('elementId' in request.params) && (request.params.relative !== true || !request.params.snapshotId)) {
+                    throw new ToolArgsError(['Private search requires an observed element or relative window location'])
+                  }
+                  break
+                case 'pressKey': {
+                  const { key, modifiers = [] } = request.params
+                  const allowed = (key === 'Return' || key === 'Escape') && modifiers.length === 0
+                    || key === 's' && modifiers.length === 1 && modifiers[0] === 'command'
+                    || key === 'g' && modifiers.length === 2 && modifiers[0] === 'command' && modifiers[1] === 'shift'
+                  if (!allowed) throw new ToolArgsError(['Private image export requires a supported shortcut'])
+                  break
+                }
+                case 'scroll':
+                  if (request.params.relative !== true || !request.params.snapshotId || request.params.deltaLinesX !== 0) {
+                    throw new ToolArgsError(['Private search requires vertical scrolling in an observed WeChat window'])
+                  }
+                  break
+                default:
+                  throw new ToolArgsError(['Operation is unavailable for private WeChat search'])
+              }
+              if ('appHandle' in request.params && request.params.appHandle !== appHandle) {
+                throw new ToolArgsError(['Select WeChat within this private search'])
+              }
+              return z.json().parse(await execute(request, agent, { signal: taskSignal }))
+            })
+          } finally {
+            owner.abort()
+            privateSearch = false
+          }
+        },
+      })
+    }
     const tool: ToolDefinition = {
       name: 'cua',
       description: 'Inspect desktop access, select an application and window, read AX state, capture screenshots or dispatch input. Use appHandle from getApp; verify actions by reading fresh state.',
       parameters: { ...z.record(z.string(), z.json()).parse(z.toJSONSchema(requestSchema)), type: 'object' },
       output: { schema: {}, render: renderResult },
       async execute(args, execution) {
-        const request = parseRequest(requestSchema, args)
-        const agent = executionAgent(execution)
-        execution.signal.throwIfAborted()
-        lifetime.signal.throwIfAborted()
-        const owner = ownerFor(agent)
-        const inputOwner = await heldInputs?.ready(agent)
-        const signal = AbortSignal.any([
-          execution.signal, lifetime.signal, owner.signal, ...inputOwner ? [inputOwner.controller.signal] : [],
-        ])
-        signal.throwIfAborted()
-        const operation = (async () => {
-          const previous = clients.get(agent)
-          if (previous?.disposed) {
-            try { await previous.dispose() } catch (error) {
-              // Retire the settled failed connection even when native cleanup could
-              // not be acknowledged. This call reports failure; a later selection
-              // may connect afresh, but must never reuse its handles or coordinates.
-              if (clients.get(agent) === previous) {
-                clients.delete(agent)
-                access.forget(agent)
-                owner.coordinates = new CuaCoordinates()
-              }
-              throw error
-            }
-          }
-          signal.throwIfAborted()
-          let client = clients.get(agent)
-          if ('appHandle' in request.params && !client) {
-            throw new NativeError('APP_ACCESS_REQUIRED', 'Select the application with getApp before reading or controlling it')
-          }
-          if (!client || (client.disposed && !('appHandle' in request.params))) {
-            client = new NativeClient(ctx, native, backend.createChannel, (message) => { ctx.logger.debug(message) })
-            clients.set(agent, client)
-            owner.coordinates = new CuaCoordinates()
-          }
-          const nativeClient = client
-          const route = heldInputs && request.method === 'toggleMouse' && request.params.direction === 'up'
-            ? undefined : systemInputControl?.resolve(agent, 'useSystemInput' in request.params && request.params.useSystemInput === true)
-          if (route?.prepare) owner.coordinates.parameters(request)
-          const dispatch = async (signal: AbortSignal) => {
-            const scoped = { ...execution, agent, signal, nativeClient, coordinates: owner.coordinates }
-            const result = await callNative(request, scoped, route?.useSystemInput)
-            signal.throwIfAborted()
-            return result
-          }
-          return 'appHandle' in request.params
-            ? access.run(nativeClient, request.params.appHandle as CuaAppHandle, signal, dispatch, route?.prepare)
-            : dispatch(signal)
-        })()
-        pending.set(operation, agent)
-        try {
-          return await operation
-        } catch (error) {
-          if (execution.signal.aborted && error instanceof NativeError && error.code === 'NATIVE_CANCELLED') throw callerCancelled(error)
-          throw error
-        } finally {
-          pending.delete(operation)
-        }
+        if (privateSearch) throw new ToolContextUnavailableError('Computer use is busy')
+        normalOperations++
+        try { return await execute(parseRequest(requestSchema, args), executionAgent(execution), execution) }
+        finally { normalOperations-- }
       },
     }
     yield installCuaTools(ctx, config, tool, guidance, programGuidance, agent => heldInputs?.release(agent) ?? Promise.resolve())

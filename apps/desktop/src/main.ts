@@ -10,6 +10,7 @@ import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
 import { access, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { url as inspectorUrl } from 'node:inspector'
 import {
   app,
   BrowserWindow,
@@ -31,6 +32,7 @@ import { DesktopProjectManager } from './project-manager.ts'
 import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError } from './host-process.ts'
 import { DesktopPlatformView, PLATFORM_IPC, platformBounds } from './platform-view.ts'
 import { installDesktopFileDrag } from './file-drag.ts'
+import { WechatDialog } from './wechat-dialog.ts'
 import { installDesktopDirectoryPicker } from './directory-picker.ts'
 import { installMicrophonePermissions } from './microphone-permissions.ts'
 import { DesktopBackendController } from './backend-controller.ts'
@@ -486,6 +488,12 @@ async function main(): Promise<void> {
     show: ordinaryMessageBox,
   })
   const appPreload = fileURLToPath(new URL('./preload-app.cjs', import.meta.url))
+  const wechatBridgeAllowed = process.platform === 'darwin'
+    && inspectorUrl() === undefined && !process.env.DSH_DESKTOP_HOST_INSPECT_PORT
+    && !app.commandLine.hasSwitch('remote-debugging-port') && !app.commandLine.hasSwitch('remote-debugging-pipe')
+  let wechatAvailable = false
+  const wechatDialog = wechatBridgeAllowed
+    ? new WechatDialog(fileURLToPath(new URL('./preload-wechat-dialog.cjs', import.meta.url)), () => wechatAvailable ? backend.host : undefined) : undefined
   const applicationUrl = `${SCHEME}://app/`
   let hostUrl: string | undefined
   let hostCookie: string | undefined
@@ -541,6 +549,10 @@ async function main(): Promise<void> {
           segmentBytes: 256 * 1024, recordBytes: 4096, queuedBytes: 64 * 1024,
         })
         operationJournal.enqueue(JSON.stringify(record))
+      }, (available) => {
+        wechatAvailable = available
+        if (!available) wechatDialog?.close()
+        refreshApplicationMenu()
       })
     return {
       start: async () => {
@@ -613,10 +625,16 @@ async function main(): Promise<void> {
       updateTasks: (action: 'inspect' | 'lock' | 'unlock') => host.updateTasks(action),
       inspectQuit: () => host.inspectQuit(),
       resolveDragResource: (address: string, signal?: AbortSignal) => host.resolveDragResource(address, signal),
+      searchWechat: (...args: Parameters<DesktopHostProcess['searchWechat']>) => host.searchWechat(...args),
     }
   }, (state) => {
     if (state.phase === 'error') reportFatal(state.failure, 'host')
     else if (!shuttingDown) backendReady = state.phase === 'ready'
+    if (state.phase === 'error') {
+      wechatAvailable = false
+      wechatDialog?.close()
+      refreshApplicationMenu()
+    }
   })
 
   const updateErrors = new WeakMap<DesktopUpdateState, Promise<void>>()
@@ -1216,6 +1234,10 @@ async function main(): Promise<void> {
     { type: 'separator' },
     shortcuts.settingsMenuItem(currentDesktopLocale().messages.settingsMenu,
       enteredWorkspace && !isMandatory(), () => { focusPrimaryWindow() }),
+    ...(wechatDialog && wechatAvailable ? [{ label: currentDesktopLocale().id.startsWith('zh') ? '搜索微信' : 'Search WeChat',
+      enabled: enteredWorkspace && !isMandatory(), click: () => {
+        if (mainWindow && !mainWindow.isDestroyed()) void wechatDialog.open(mainWindow, currentDesktopLocale().id)
+      } }] : []),
     { type: 'separator' },
     { label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void openUpdatePrompt(true) } },
     ...process.platform === 'darwin' || process.platform === 'win32'

@@ -114,6 +114,29 @@ function declare(slots: SlotRegistry): () => void {
 }
 
 describe('ui-plugin-manager browser plugin', () => {
+  it('opens a bundle or the installed Plugins list from Desktop and unsubscribes with the panel', async () => {
+    const unsubscribe = vi.fn()
+    const subscribe = vi.fn((_listener: (packageName?: string) => void) => unsubscribe)
+    vi.stubGlobal('dshDesktop', { plugins: { onOpen: subscribe } })
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    const b = await bench()
+    const removeRoot = declare(b.slots)
+    await b.ctx.plugin({ inject: [...inject], apply }).await()
+    const listener = subscribe.mock.calls[0]?.[0]
+    assert(listener)
+    const entry = b.slots.entries('main')[0]!
+    assert(entry.store && 'create' in entry.store)
+    listener('@deepseek-ai/dsh-cua-bundle')
+    expect(entry.store.create().getSnapshot()).toEqual({
+      tab: 'installed', view: { kind: 'package', name: '@deepseek-ai/dsh-cua-bundle' },
+    })
+    listener()
+    expect(entry.store.create().getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'list' } })
+    expect(b.panelInfo.getSnapshot().activePanelId).toBe(PANEL_ID)
+    removeRoot()
+    expect(unsubscribe).toHaveBeenCalledOnce()
+  })
+
   it('resets bundle selection when leaving Plugins and releases its panel observer with the registration', async () => {
     const b = await bench()
     const removeRoot = declare(b.slots)

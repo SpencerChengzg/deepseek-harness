@@ -192,6 +192,8 @@ export const SERVICE_PAGE: Record<string, string> = {
  * to a model as `cordis_runtime_inspect what:"client"`).
  */
 export const SERVICE_WALK_EXEMPTIONS: Record<string, string> = {
+  cuaWechat: 'private Desktop-only WeChat accessibility lease — packages/experimental/cua/README.md owns its behavior',
+  wechatSearch: 'private Desktop IPC search provider — packages/experimental/wechat-search/README.md owns its behavior',
   timeline: 'experimental session data service internal to the bundle — packages/experimental/timeline/README.md owns its behavior',
   contextMenus: 'client-side interface-typed menu registry — packages/client/ui-context-menu/README.md owns the API',
   fileActions: 'client-side interface-typed file actions — packages/client/ui-file-actions/README.md owns the API',

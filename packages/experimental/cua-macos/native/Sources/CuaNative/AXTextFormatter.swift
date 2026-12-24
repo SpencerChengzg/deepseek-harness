@@ -112,7 +112,7 @@ enum AXTextFormatter {
             if !actions.contains(displayed) { actions.append(displayed) }
         }
         if !actions.isEmpty { line += " actions=[\(actions.joined(separator: ","))]" }
-        if details, node.index != nil {
+        if details, node.index != nil || node.bounds != nil {
             if let bounds = node.bounds { line += " bounds=[\(bounds.x),\(bounds.y),\(bounds.width),\(bounds.height)]" }
             else { line += " bounds=unavailable" }
         }

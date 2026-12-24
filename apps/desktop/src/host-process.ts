@@ -7,6 +7,41 @@ import { z } from 'zod'
 import type { PlatformSession } from '@deepseek-ai/dsh-deepseek-account'
 import { desktopNodeEnvironment } from './node-environment.ts'
 import { parsePluginOperationRecord, type PluginOperationRecord, type PluginOperationRunId } from '@deepseek-ai/dsh-plugin-manager/diagnostic'
+import type { WechatProgress, WechatReadReason, WechatReadStep } from '@deepseek-ai/dsh-wechat-search'
+
+const wechatReadIssue = z.strictObject({
+  target: z.string().max(128).optional(),
+  code: z.string().regex(/^[A-Z_]{1,64}$/u).optional(),
+  step: z.enum(['checkComputerUse', 'openWechat', 'mainWindow', 'selectChat',
+    'historyButton', 'historyWindow', 'searchField', 'searchResults', 'imagePreview', 'imageSave', 'imageFolder', 'imageFile', 'imageModel', 'closeHistory'] satisfies WechatReadStep[]),
+  reason: z.enum(['missing', 'ambiguous', 'notApplied', 'alreadyOpen', 'timedOut', 'changed',
+    'unavailable', 'invalidReply', 'failed'] satisfies WechatReadReason[]),
+})
+
+const localWechatResult = z.union([
+  z.object({ status: z.enum(['disabled', 'workspace', 'cancelled', 'busy', 'login', 'accessibility', 'computerUse',
+    'denied', 'approvalUnavailable', 'approvalCancelled', 'conversation', 'model', 'modelReply', 'query', 'connection', 'timeout']) }).strict(),
+  z.strictObject({ status: z.literal('read'), issue: wechatReadIssue.optional() }),
+  z.object({ status: z.literal('partial'), textIncomplete: z.boolean(), imagesSearched: z.boolean().optional(),
+    coverage: z.array(z.strictObject({ conversation: z.string().max(128), from: z.iso.date(), to: z.iso.date() })).max(5),
+    findings: z.array(z.strictObject({ conversation: z.string().max(128), date: z.iso.date().nullable(),
+      state: z.enum(['planned', 'completed', 'cancelled', 'uncertain', 'fact']), description: z.string().max(240),
+      actor: z.string().max(80).nullable(), times: z.array(z.string().max(32)).min(1) })).max(200),
+    count: z.boolean(),
+    issue: wechatReadIssue.optional(),
+  }).strict(),
+])
+
+/** Validated result from a private Desktop WeChat request. */
+export type LocalWechatResult = z.infer<typeof localWechatResult>
+
+const wechatStages = z.enum([
+  'checkingAccess', 'preparingModel', 'planningSearch', 'authorizing', 'awaitingApproval', 'readingHistory',
+  'imagePreview', 'imageSave', 'imageFolder', 'imageFile', 'imageModel', 'summarizing',
+] satisfies WechatProgress[])
+const wechatProgressEvent = z.strictObject({ type: z.literal('wechat-progress'), requestId: z.number().int(), stage: wechatStages })
+type WechatProgressEvent = { readonly type: 'wechat-progress'; readonly requestId: number; readonly stage: WechatProgress }
+type WechatApprovalEvent = { readonly type: 'wechat-approval'; readonly requestId: number; readonly approvalId: number }
 
 interface ReadyEvent {
   readonly type: 'ready'
@@ -26,10 +61,15 @@ interface PlatformSessionEvent {
   readonly session: PlatformSession | null
 }
 
-type DesktopHostEvent = ReadyEvent | FatalEvent | PlatformSessionEvent | {
+type DesktopHostEvent = ReadyEvent | FatalEvent | PlatformSessionEvent | WechatProgressEvent | WechatApprovalEvent | {
   readonly type: 'starting'
   readonly runId: PluginOperationRunId
-} | { readonly type: 'shutdown-complete' } | {
+} | { readonly type: 'shutdown-complete' } | { readonly type: 'wechat-capability'; readonly available: boolean } | {
+  readonly type: 'wechat-search'
+  readonly requestId: number
+  readonly result: LocalWechatResult
+  readonly error?: never
+} | {
   readonly type: 'file-drag-resource'
   readonly requestId: number
   readonly resource: { readonly path: string; readonly sha256: string; readonly size: number } | null
@@ -48,7 +88,8 @@ type DesktopHostEvent = ReadyEvent | FatalEvent | PlatformSessionEvent | {
 }
 
 /** Correlated answer to one shell control request. */
-type DesktopHostControlResponse = Extract<DesktopHostEvent, { readonly requestId: number }>
+type DesktopHostControlResponse =
+  Exclude<Extract<DesktopHostEvent, { readonly requestId: number }>, WechatProgressEvent | WechatApprovalEvent>
 
 /** What quitting now would affect, as reported by the Host. */
 export interface DesktopQuitInspection {
@@ -82,6 +123,8 @@ function isDesktopHostEvent(message: unknown): message is DesktopHostEvent {
       return runIdSchema.safeParse(candidate.runId).success
     case 'shutdown-complete':
       return true
+    case 'wechat-capability':
+      return typeof candidate.available === 'boolean'
     case 'ready':
       return isOwnedHostUrl(candidate.url)
     case 'platform-session': {
@@ -108,6 +151,13 @@ function isDesktopHostEvent(message: unknown): message is DesktopHostEvent {
     case 'update-tasks':
       return Number.isSafeInteger(candidate.requestId) && typeof candidate.active === 'boolean'
         && (candidate.error === undefined || typeof candidate.error === 'string')
+    case 'wechat-search':
+      return Number.isSafeInteger(candidate.requestId) && candidate.error === undefined
+        && localWechatResult.safeParse(candidate.result).success
+    case 'wechat-progress':
+      return wechatProgressEvent.safeParse(candidate).success
+    case 'wechat-approval':
+      return Number.isSafeInteger(candidate.requestId) && Number.isSafeInteger(candidate.approvalId)
     case 'file-drag-resource': {
       const resource = candidate.resource
       return Number.isSafeInteger(candidate.requestId) && (candidate.error === undefined || typeof candidate.error === 'string')
@@ -189,6 +239,8 @@ export class DesktopHostProcess {
   private readonly controlRequests = new Map<number, {
     resolve: (response: DesktopHostControlResponse) => void
     reject: (error: Error) => void
+    onWechatProgress: ((stage: WechatProgress) => void) | undefined
+    onWechatApproval: ((approvalId: number) => void) | undefined
   }>()
 
   /**
@@ -202,6 +254,7 @@ export class DesktopHostProcess {
    * @param packageManager - Bundled pnpm entry and Node launcher directory, scoped to package operations.
    * @param onPlatformSession - Private credential updates for embedded Platform views.
    * @param onPluginOperation - Optional diagnostic sink; malformed records are ignored without failing the Host.
+   * @param onWechatCapability - Availability of the independently mounted private WeChat plugin.
    */
   constructor(
     private readonly node: string,
@@ -215,6 +268,7 @@ export class DesktopHostProcess {
 
     private readonly onPlatformSession?: (session: PlatformSession | null) => void,
     private readonly onPluginOperation?: (record: PluginOperationRecord) => void,
+    private readonly onWechatCapability?: (available: boolean) => void,
   ) {}
 
   /**
@@ -278,6 +332,9 @@ export class DesktopHostProcess {
         })
       }
       else if (message.type === 'platform-session') this.onPlatformSession?.(message.session)
+      else if (message.type === 'wechat-capability') this.onWechatCapability?.(message.available)
+      else if (message.type === 'wechat-progress') this.controlRequests.get(message.requestId)?.onWechatProgress?.(message.stage)
+      else if (message.type === 'wechat-approval') this.controlRequests.get(message.requestId)?.onWechatApproval?.(message.approvalId)
       else if (message.type === 'shutdown-complete') {
         if (this.stopping) this.shutdownCompleted = true
         else this.fail(new Error('dsh desktop host acknowledged an unrequested shutdown'))
@@ -337,10 +394,21 @@ export class DesktopHostProcess {
     return response.resource
   }
 
+  /** Send a query through the private Host channel and cancel it with the owning dialog. */
+  async searchWechat(query: string, signal: AbortSignal, onProgress?: (stage: WechatProgress) => void,
+    approve?: () => Promise<boolean>): Promise<LocalWechatResult> {
+    const response = await this.control({ type: 'wechat-search', query }, 180_000,
+      'WeChat search timed out', 'WeChat search', signal, onProgress, approve)
+    if (response.type !== 'wechat-search') throw new Error('Host returned a different control response')
+    return response.result
+  }
+
   private async control(
     request: { readonly type: 'update-tasks'; readonly action: 'inspect' | 'lock' | 'unlock' } | { readonly type: 'quit-inspection' }
-      | { readonly type: 'file-drag-resource'; readonly address: string },
+      | { readonly type: 'file-drag-resource'; readonly address: string } | { readonly type: 'wechat-search'; readonly query: string },
     deadlineMs: number, deadlineMessage: string, operation: string, signal?: AbortSignal,
+    onWechatProgress?: (stage: WechatProgress) => void,
+    approveWechat?: () => Promise<boolean>,
   ): Promise<DesktopHostControlResponse> {
     const child = this.child
     if (child === undefined || !child.connected || this.failureReported || this.stopping) {
@@ -348,17 +416,34 @@ export class DesktopHostProcess {
     }
     signal?.throwIfAborted()
     const requestId = this.nextControlId++
+    let lastApproval = 0
+    const onWechatApproval = (approvalId: number): void => {
+      if (request.type !== 'wechat-search' || approvalId <= lastApproval || signal?.aborted) return
+      lastApproval = approvalId
+      const reply = (allowed: boolean): void => {
+        if (child.connected && this.controlRequests.has(requestId) && lastApproval === approvalId) {
+          child.send({ type: 'wechat-approval-answer', requestId, approvalId, allowed }, (_error) => {
+            // The query lifetime owns the result if the child disconnected.
+          })
+        }
+      }
+      void Promise.resolve().then(() => approveWechat?.() ?? false).then(reply, () => { reply(false) })
+    }
     let timer: ReturnType<typeof setTimeout> | undefined
     const abort = (): void => {
       if (request.type === 'file-drag-resource' && child.connected) child.send({ type: 'file-drag-cancel', requestId }, (_error) => {
         // The request still rejects locally if the Host has disconnected.
       })
+      if (request.type === 'wechat-search' && child.connected) child.send({ type: 'wechat-cancel', requestId }, (_error) => {
+        // The local request settles even when the Host is already disconnected.
+      })
       const reason: unknown = signal?.reason
-      this.controlRequests.get(requestId)?.reject(reason instanceof Error ? reason : new Error(deadlineMessage))
+      const failure = request.type === 'wechat-search' ? new DOMException(deadlineMessage, 'TimeoutError') : new Error(deadlineMessage)
+      this.controlRequests.get(requestId)?.reject(reason instanceof Error ? reason : failure)
     }
     try {
       return await new Promise<DesktopHostControlResponse>((resolve, reject) => {
-        this.controlRequests.set(requestId, { resolve, reject })
+        this.controlRequests.set(requestId, { resolve, reject, onWechatProgress, onWechatApproval })
         timer = setTimeout(abort, deadlineMs)
         signal?.addEventListener('abort', abort, { once: true })
         child.send({ ...request, requestId }, (error) => { if (error !== null) reject(error) })

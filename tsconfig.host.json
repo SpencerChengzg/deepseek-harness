@@ -366,6 +366,7 @@
     { "path": "./packages/experimental/cua/tsconfig.host.json" },
     { "path": "./packages/experimental/timeline/tsconfig.host.json" },
     { "path": "./packages/experimental/cua-bundle" },
+    { "path": "./packages/experimental/wechat-search" },
     { "path": "./packages/experimental/cua-macos" },
     { "path": "./packages/experimental/cua-mcp" },
     { "path": "./packages/experimental/cua-windows" },

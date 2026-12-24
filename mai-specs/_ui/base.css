@@ -1,0 +1,55 @@
+:root {
+  --surface: #fff;
+  --sidebar: #f9fafb;
+  --subtle: #f3f5f8;
+  --text: #1b1b1c;
+  --muted: #59616e;
+  --border: #dce0e6;
+  --focus: #4176e6;
+  --radius: 20px;
+  font: 14px/1.55 -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  color: var(--text);
+  background: var(--surface);
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+button, select, textarea { font: inherit; }
+button, select {
+  padding: 7px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--surface);
+}
+button:not(:disabled), select { cursor: pointer; }
+button:disabled { opacity: .6; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.primary { color: white; background: var(--text); border-color: var(--text); }
+.shell { min-height: 100vh; display: grid; grid-template-columns: 224px minmax(0, 1fr); }
+.sidebar { padding: 20px 14px; background: var(--sidebar); border-right: 1px solid var(--border); }
+.sidebar strong { display: block; padding: 0 12px 18px; }
+.sidebar [aria-current] { display: block; padding: 8px 12px; border-radius: 8px; background: #eaeef4; }
+.main { min-width: 0; display: flex; flex-direction: column; }
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 16px;
+  min-height: 58px;
+  padding: 12px 24px;
+  border-bottom: 1px solid var(--border);
+}
+.topbar h1 { font-size: 15px; margin: 0; }
+.prototype { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+.column { width: min(100%, 776px); margin-inline: auto; padding-inline: 24px; }
+.card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: 16px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+@media (max-width: 700px) {
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { display: none; }
+  .topbar { padding-inline: 16px; }
+  .column { padding-inline: 16px; }
+}

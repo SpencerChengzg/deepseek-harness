@@ -116,3 +116,13 @@ private func node(_ role: String = "AXButton") -> AXTextNode {
     wrapper.subrole = "AXHostingView"
     #expect(wrapper.transparent)
 }
+
+@Test func detailedStaticTextIncludesObservedBoundsWithoutAnActionIndex() {
+    let text = AXTextNode(index: nil, role: "AXStaticText", title: "Image", value: nil,
+        description: nil, actions: [], enabled: true, valueWritable: false, selectionWritable: false,
+        selected: nil, selectedRange: nil, selectedText: nil,
+        bounds: WindowBounds(x: 10, y: 20, width: 30, height: 40))
+    #expect(!text.addressable)
+    #expect(AXTextFormatter.line(text, level: 0, details: true).contains("bounds=[10.0,20.0,30.0,40.0]"))
+    #expect(!AXTextFormatter.line(text, level: 0).contains("bounds="))
+}

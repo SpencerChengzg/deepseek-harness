@@ -5497,6 +5497,29 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-webhook-github -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-wechat-search -->
+<a id="deepseek-aidsh-wechat-search"></a>
+
+## `@deepseek-ai/dsh-wechat-search`
+
+- `inject`: `agents`
+- `source`: [`packages/experimental/wechat-search/src/index.ts:10`](../packages/experimental/wechat-search/src/index.ts)
+
+```ts config-catalog
+/** WeChat search configuration for one local Desktop Host. */
+export interface Config {
+  /** Exact tag of an installed local Ollama model. */
+  model: string
+  /** Maximum number of new messages submitted per local analysis request. */
+  maxMessages: number
+  /** Maximum number of older pages to read in each chat. */
+  maxHistoryPages: number
+  /** Deadline for an individual local model request, in milliseconds. */
+  requestTimeoutMs: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-wechat-search -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-wecom -->
 <a id="deepseek-aidsh-wecom"></a>
 

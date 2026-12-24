@@ -163,14 +163,22 @@ export function apply(ctx: ClientContext): void {
         instance.actions.setTab('installed')
         instance.actions.setView({ kind: 'list' })
       }
-      const disposeNavigation = ctx.reflect.provide('pluginNavigation', {
-        openList,
-        openBundle: (packageName: string) => {
-          ctx.layout.selectPanel(PANEL_ID)
-          instance.actions.setTab('installed')
-          instance.actions.setView({ kind: 'package', name: packageName })
-        },
-      })
+      const openBundle = (packageName: string): void => {
+        ctx.layout.selectPanel(PANEL_ID)
+        instance.actions.setTab('installed')
+        instance.actions.setView({ kind: 'package', name: packageName })
+      }
+      if (typeof window !== 'undefined') {
+        const desktop = (window as Window & {
+          dshDesktop?: { plugins?: { onOpen(listener: (packageName?: string) => void): () => void } }
+        }).dshDesktop
+        const unsubscribe = desktop?.plugins?.onOpen((packageName) => {
+          if (packageName) openBundle(packageName)
+          else openList()
+        })
+        if (unsubscribe) yield unsubscribe
+      }
+      const disposeNavigation = ctx.reflect.provide('pluginNavigation', { openList, openBundle })
       yield () => { void disposeNavigation() }
       // Settings lists one entry that leads here.
       yield ctx.slots.inject('settings.section', () => ctx.slots.register({

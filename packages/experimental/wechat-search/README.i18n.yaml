@@ -1,0 +1,46 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/wechat-search/README.md
+/:
+  en: 0edb72b02f29dfb5
+  zh: 84a8042e581f94d4
+/wechat-search:
+  en: 862cd877dfd5811f
+  zh: b324f3d5b0e2faea
+/wechat-search/summary:
+  en: a3144e4120f38c7a
+  zh: a7f5369153afea36
+/wechat-search/table-of-contents:
+  en: 2e89ddb1e73218cb
+  zh: 65e6e399d6b474c7
+/wechat-search/use-this-package:
+  en: bbff250eba0f1b89
+  zh: 0a618f05cc88ee2b
+/wechat-search/use-this-package/test-from-a-source-checkout:
+  en: 2057dfa90aea6173
+  zh: bfb758198a0e09aa
+/wechat-search/use-this-package/search-and-troubleshooting:
+  en: 536614c362b0b96c
+  zh: 18b684f9c5266fe2
+/wechat-search/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/wechat-search/model-experience/private-history-analysis:
+  en: d41247b92137b031
+  zh: 19f74d309fa42daa
+/wechat-search/model-experience/private-history-analysis/what-the-model-sees:
+  en: 6dc42fd22639d275
+  zh: 1408727440902e04
+/wechat-search/model-experience/private-history-analysis/token-effect:
+  en: 4c0fd05b9bd937f0
+  zh: 75df9b925895c794
+/wechat-search/model-experience/private-history-analysis/kv-cache-effect:
+  en: 3bb94636a5b2c877
+  zh: 56366cc6420e7d3f
+/wechat-search/known-limitations-and-deferred-work:
+  en: 3177fb22781c5dbd
+  zh: c4efbbe96797561e
+/wechat-search/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 4705d805bfd13e23

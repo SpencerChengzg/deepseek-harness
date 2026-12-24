@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>macOS 微信搜索与总结技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="pipeline">
+  <header class="doc-topbar">
+    <div class="brand-id">
+
+      <span>DeepSeek Harness · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航"><a href="#chapter-1">方案概述</a>
+<a href="#chapter-2">详细设计</a>
+<a href="#chapter-3">实测证据与剩余风险</a>
+<a href="#chapter-4">兼容性</a>
+<a href="#chapter-5">实施任务与验收</a></nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">macOS 微信搜索与总结技术方案</h1>
+          <p class="hero-lead">独立窗口查询文字与原图，结果附消息时间与覆盖限制。 <a href="TECH_DESIGN.md">Markdown 方案</a> · <a href="../review/design_review.md">早期评审</a></p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage"><svg viewBox="0 0 600 250" role="img" aria-label="本机专用对话框经授权读取聊天记录和原图，数据只发往受控 Ollama">
+  <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0l10 5-10 5z" fill="var(--doc-brand)"></path></marker></defs>
+  <rect x="24" y="24" width="552" height="202" rx="24" fill="var(--doc-surface)" stroke="var(--doc-border)"></rect>
+  <text x="52" y="60" fill="var(--doc-text)" font-size="18" font-weight="600">macOS 本机</text>
+  <g fill="var(--doc-brand-soft)" stroke="var(--doc-brand)">
+    <rect x="52" y="84" width="137" height="56" rx="14"></rect><rect x="231" y="84" width="138" height="56" rx="14"></rect><rect x="411" y="84" width="137" height="56" rx="14"></rect>
+  </g>
+  <g fill="var(--doc-text)" text-anchor="middle" font-size="15">
+    <text x="120" y="117">本机微信对话框</text><text x="300" y="117">文字与原图导出</text><text x="480" y="117">受控 Ollama</text>
+    <text x="300" y="181">私有请求只在本机处理，结果回到发起窗口</text>
+  </g>
+  <g fill="none" stroke="var(--doc-brand)" stroke-width="2.5" marker-end="url(#arrow)">
+    <path d="M189 112h36"></path><path d="M369 112h36"></path>
+  </g>
+</svg></div>
+          <figcaption>普通会话不接收微信查询、图片或总结。</figcaption>
+        </figure>
+
+      </section>
+      <div class="sections-flow">
+<section id="chapter-1" class="section-card"><h2><span data-icon="architecture" aria-hidden="true"></span>方案概述</h2>
+<p>macOS Desktop 通过应用菜单打开独立搜索窗口。查询、进度、授权和结果经 Desktop 专用 IPC 传递，由 Host 插件调度授权的 Computer Use 和本机 Ollama。普通工作区的模型和会话不接收微信输入。</p>
+</section>
+<section id="chapter-2" class="section-card"><h2><span data-icon="flow" aria-hidden="true"></span>详细设计</h2>
+<h3>2.1 入口、授权与任务生命周期</h3>
+<p><a href="../../../apps/desktop/src/wechat-dialog.ts">对话框</a>核对发送窗口和主框架，限制并行请求。<a href="../../../apps/desktop/src/host-process.ts">Host</a>按请求 ID 关联进度、审批和取消，查询总时限 180 秒。<a href="../../../apps/desktop/src/preload-wechat-dialog.ts">显示层</a>提交时清空旧提示、结果和来源。图片阶段超时或连接中断时，窗口可根据最后收到的图片进度给出恢复建议。</p>
+<p><a href="../../../packages/experimental/wechat-search/src/query-run.ts">查询编排</a>先检查辅助功能与微信应用访问，再启动本机模型解析问题。实际读取前重新获取微信句柄。未登录时返回登录引导，用户可在原窗口重新提交。私有操作拒绝截图，支持带观察快照的相对点击、纵向滚动、操作控件及限定的应用快捷键。</p>
+<h3>2.2 微信读取与结果覆盖</h3>
+<p><a href="../../../packages/experimental/wechat-search/src/wechat-reader.ts">读取器</a>优先匹配当前标题和侧栏中的精确名称，再接受唯一的大小写无关匹配。计划最多五个会话。未命名时取前五个可见侧栏项。会话切换后复核标题，避免读取其他聊天。</p>
+<p>从聊天记录窗口按新到旧翻页，解析含年月日和时分的消息，兼容未补零的月日。相邻页按重叠行拼接，按消息日期筛选后升序分析。未跨过起始日、未指定起始日、断页或无法解析时会标记不完整。覆盖区间仅表示实际观察到的首尾日期。</p>
+<p>图片候选来自带日期的图片行，无需先命中文字。按会话和分钟避免跨页重复处理，要求时间与消息类型能唯一定位。利用辅助功能边界单击缩略图，核实微信预览，跳过识别出的过期提示。按 Command+S 打开保存面板，按 Command+Shift+G 选择任务临时目录。只检查新出现的表单，限制观察深度，核对目录后保存。插件对导出文件执行 16 MB 和 1600 万像素限制，解码为 PNG 交给本机模型，处理后清理临时目录。</p>
+<h3>2.3 本机模型、数据记录及配置</h3>
+<p><a href="../../../packages/experimental/wechat-search/src/wechat-ollama.ts">本机运行器</a>启动专用受限进程，检查禁云状态、模型标签及环回连接归属。<a href="../../../packages/experimental/wechat-search/src/wechat-model.ts">模型适配器</a>将实际请求记入任务内存 Session。图片事实需要带回原消息时间，图片内的事件日期保留在事实中。原图不进入普通附件库。</p>
+<p><a href="../../../packages/experimental/wechat-search/src/wechat-findings.ts">证据分析</a>将相邻上下文随新消息分批发送，用消息编号核验来源，最多复核前 25 个候选。重复候选由模型结合引用归并。完成状态要求原文摘录和独立复核。仅凭提及或无署名的第一人称无法核实人员。配置默认值见<a href="../../../packages/experimental/wechat-search/README.zh.md">插件说明</a>。</p>
+</section>
+<section id="chapter-3" class="section-card"><h2><span data-icon="metrics" aria-hidden="true"></span>实测证据与剩余风险</h2>
+<p>插件已在真实图文查询中给出车次和来源，详见<a href="../test/TEST_PLAN.md">测试执行记录</a>。识别过图片仅代表至少有一次原图识别返回可解析结果。同一分钟多图、行边界不足、原图失效、预览切换与模型误读均可能导致遗漏或归属风险。时间线和人物核验需要独立评估。</p>
+<p>取消或超时会终止任务，微信仍可能保留打开的窗口。历史截图裁剪探测仅验证合成流程，无法替代原图导出、文件清理和私有数据隔离的验收。</p>
+</section>
+<section id="chapter-4" class="section-card"><h2><span data-icon="module" aria-hidden="true"></span>兼容性</h2>
+<p><a href="../../../apps/desktop/scripts/development-signing.ts">开发启动脚本</a>在 macOS 开发配置选中 Computer Use 时自动准备或解锁本机签名身份，保留显式路径和签名选择。源码使用者各自生成身份。旧临时签名对应的辅助功能授权可能需要重新核验。发布签名不在本轮范围。</p>
+</section>
+<section id="chapter-5" class="section-card"><h2><span data-icon="summary" aria-hidden="true"></span>实施任务与验收</h2>
+<p>AC-01 至 AC-12 的证据和待验条件统一维护在<a href="../test/TEST_PLAN.md">业务测试计划</a>。优先复验群聊跨日统计、同分钟多图、取消后的窗口恢复、其他开发机的签名复用及本机数据留存。</p>
+</section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

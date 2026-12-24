@@ -139,6 +139,36 @@ it('keeps explicitly configured global raw-tool registration', async () => {
   expect(ctx.tools.get('cua', handle.agent)).toBeUndefined()
 })
 
+it('rejects inherited app handles for private WeChat captures and input', async () => {
+  const { ctx, create } = await setup()
+  await ctx.plugin(provider, { agentPreset: false })
+  const { agent } = await create('wechat-private', 'standard')
+  const access = ctx.get('cuaWechat')
+  if (!access) throw new Error('The macOS provider did not expose private WeChat access')
+  const signal = new AbortController().signal
+  await access.run(agent, signal, async (dispatch) => {
+    await expect(dispatch({ method: 'getApp', params: { selector: 'com.apple.finder' } }))
+      .rejects.toThrow('WeChat selection required')
+    await expect(dispatch({ method: 'listWindows', params: { appHandle: 'inherited' } }))
+      .rejects.toThrow('Select WeChat within this private search')
+    await expect(dispatch({ method: 'screenshot', params: { appHandle: 'inherited', windowId: '1' } }))
+      .rejects.toThrow('Operation is unavailable for private WeChat search')
+    for (const params of [{ key: 's', modifiers: ['command'] }, { key: 'g', modifiers: ['command', 'shift'] }]) {
+      await expect(dispatch({ method: 'pressKey', params: { appHandle: 'inherited', ...params } }))
+        .rejects.toThrow('Select WeChat within this private search')
+    }
+    await expect(dispatch({ method: 'pressKey', params: { appHandle: 'inherited', key: 's', modifiers: [] } }))
+      .rejects.toThrow('Private image export requires a supported shortcut')
+    const scroll = { appHandle: 'inherited', windowId: '1', snapshotId: 'observed', relative: true, x: 500, y: 610, deltaLinesX: 0, deltaLinesY: -5 }
+    await expect(dispatch({ method: 'scroll', params: { ...scroll, relative: false } }))
+      .rejects.toThrow('Private search requires vertical scrolling in an observed WeChat window')
+    await expect(dispatch({ method: 'scroll', params: scroll }))
+      .rejects.toThrow('Select WeChat within this private search')
+    await expect(access.run(agent, signal, async () => undefined)).rejects.toThrow('Computer use is busy')
+  })
+  await expect(access.run(agent, signal, async () => undefined)).resolves.toBeUndefined()
+})
+
 it('gives Agents a program tool in a composition without a preset registry', async () => {
   const { ctx } = await setup(false)
   expect(ctx.get('agentPresets')).toBeUndefined()

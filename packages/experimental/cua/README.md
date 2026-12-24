@@ -79,6 +79,8 @@ The page lists always-allowed applications and refusals from any session. A refu
 
 The Host marker has no configurable fields; platform providers own native configuration.
 
+On macOS, the Desktop shell's private WeChat search shares native application consent and claims the provider while it reads. It only permits selecting WeChat, observing windows, acting on observed controls, and scrolling vertically within an observed WeChat window. Its requests and results stay outside CUA tool events. Private screenshot calls are refused. The private image exporter can use only Return, Escape, Command+S (Save), and Command+Shift+G (Go to Folder) in the selected WeChat app in addition to observed controls.
+
 -----
 
 <a id="understand-the-implementation"></a>

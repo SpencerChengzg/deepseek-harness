@@ -13,6 +13,7 @@
 - [故障报告验证](#verification-diagnostics)
 - [更新弹窗主题](#verification-theme)
 - [原生浮层可见性](#verification-overlay)
+- [微信隐私合成验证](#verification-wechat)
 - [验证证据](#verification-evidence)
 - [手动演练](#verification-interactive)
 - [待验证事项](#verification-open)
@@ -54,6 +55,14 @@ apps/desktop/.desktop-build/targets/mac-arm64/electron/Electron.app/Contents/Mac
 ```
 
 夹具使用独立 profile，在 `.desktop-build/qualification/update-overlay-*` 下写入 `result.json`。它检查可见和隐藏的父窗口、不创建原生子窗口、父窗口可见性通知后独立对照窗口仍保留焦点，以及销毁父窗口时的视图和输入清理。它不使用网络、产品登录或 dsh Host。这项验证覆盖窗内承载方式，不覆盖完整的首次登录或安装流程。
+
+<a id="verification-wechat"></a>
+
+## 微信隐私合成验证
+
+在仓库根目录运行 `pnpm exec vitest run apps/desktop/tests/wechat-private-synthetic.spec.ts`。夹具使用私有 Node IPC 子进程、脱离会话存储的 Session，以及指向独立环回接收器的普通 DeepSeek 适配器。它验证普通消息进入模型请求及会话日志字段，合成私有数据不进入这两处，并验证模拟预览换图或失去帧归属时停止模型调用。夹具替代 Electron 调用者、微信截图和本地模型，全程使用合成账号和聊天数据。
+
+合成预览不覆盖微信原图另存为流程。按[源码测试说明](../../../packages/experimental/wechat-search/README.zh.md)从应用菜单提交查询，核对原图独有信息、来源时间和覆盖提示。私有进度与错误关联见 `host-process.spec.ts`，开发身份复用见 `development-signing.spec.ts`。
 
 <a id="verification-interactive"></a>
 

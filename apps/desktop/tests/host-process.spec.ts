@@ -30,6 +30,11 @@ const publishReady = () => {
   process.send({ type: 'ready', url: 'http://127.0.0.1:' + server.address().port + '/' })
 }
 const server = createServer((request, response) => {
+  if (request.url === '/fixture-wechat-mount' || request.url === '/fixture-wechat-unmount') {
+    process.send({ type: 'wechat-capability', available: request.url === '/fixture-wechat-mount' })
+    response.end('changed')
+    return
+  }
   if (request.url === '/fatal') {
     process.send({ type: 'fatal', message: 'plugin unavailable' })
     response.end('reported')
@@ -55,6 +60,46 @@ process.on('message', message => {
   }
   if (message.type === 'file-drag-cancel') {
     process.send({ type: 'file-drag-resource', requestId: message.requestId, resource: null })
+    return
+  }
+  if (message.type === 'wechat-search') {
+    if (message.query === 'fixture-cancel') return
+    if (message.query === 'fixture-image-issue') {
+      process.send({ type: 'wechat-progress', requestId: message.requestId, stage: 'imageFolder' })
+      process.send({ type: 'wechat-progress', requestId: message.requestId - 1, stage: 'imageModel' })
+      process.send({ type: 'wechat-search', requestId: message.requestId,
+        result: { status: 'read', issue: { step: 'imageFolder', reason: 'timedOut',
+          target: 'Fixture chat', code: 'WECHAT_CONTROL_TIMEOUT' } } })
+      return
+    }
+    if (message.query === 'fixture-read-issue') {
+      process.send({ type: 'wechat-search', requestId: message.requestId,
+        result: { status: 'read', issue: { step: 'searchField', reason: 'missing' } } })
+      return
+    }
+    if (message.query === 'fixture-approval') {
+      process.send({ type: 'wechat-approval', requestId: message.requestId - 1, approvalId: 1 })
+      process.send({ type: 'wechat-approval', requestId: message.requestId, approvalId: 1 })
+      process.send({ type: 'wechat-approval', requestId: message.requestId, approvalId: 1 })
+      return
+    }
+    process.send({ type: 'wechat-progress', requestId: message.requestId - 1, stage: 'authorizing' })
+    process.send({ type: 'wechat-progress', requestId: message.requestId, stage: 'readingHistory' })
+    process.send({ type: 'wechat-search', requestId: message.requestId,
+      result: { status: 'partial', textIncomplete: true, count: true,
+        coverage: [{ conversation: 'Fixture chat', from: '2026-12-01', to: '2026-12-03' }],
+        findings: [{ conversation: 'Fixture chat', date: '2026-12-02', state: 'planned',
+          description: 'Drop off at school', actor: null, times: ['2026-12-01 22:05'] }] } })
+    return
+  }
+  if (message.type === 'wechat-approval-answer') {
+    if (message.approvalId !== 1 || message.allowed !== true) throw new Error('Expected an explicit correlated approval')
+    process.send({ type: 'wechat-search', requestId: message.requestId,
+      result: { status: 'partial', textIncomplete: true, coverage: [], findings: [], count: false } })
+    return
+  }
+  if (message.type === 'wechat-cancel') {
+    process.send({ type: 'wechat-search', requestId: message.requestId, result: { status: 'cancelled' } })
     return
   }
   if (message.type === 'file-drag-resource') {
@@ -100,8 +145,10 @@ function projectWithHost(source = HTTP_HOST): string {
 
 function hostProcess(
   runtime: string, profile = runtime, onFailure?: (error: Error) => void, environment = process.env,
+  onWechatCapability?: (available: boolean) => void,
 ): DesktopHostProcess {
-  const host = new DesktopHostProcess(process.execPath, runtime, profile, undefined, environment, onFailure)
+  const host = new DesktopHostProcess(process.execPath, runtime, profile, undefined, environment, onFailure,
+    undefined, undefined, undefined, undefined, onWechatCapability)
   hosts.push(host)
   return host
 }
@@ -111,7 +158,64 @@ afterEach(async () => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
 
+it('reports private WeChat capability changes when the Host mounts or unloads the plugin', async () => {
+  const runtime = projectWithHost()
+  const observed = vi.fn<(available: boolean) => void>()
+  const host = hostProcess(runtime, runtime, undefined, process.env, observed)
+  const { url } = await host.start()
+  expect(observed).not.toHaveBeenCalled()
+  await (await fetch(new URL('/fixture-wechat-mount', url))).text()
+  await expect.poll(() => observed.mock.calls).toEqual([[true]])
+  await (await fetch(new URL('/fixture-wechat-unmount', url))).text()
+  await expect.poll(() => observed.mock.calls).toEqual([[true], [false]])
+})
+
 describe('desktop host process', () => {
+  it('forwards the failed WeChat operation and its sanitized cause', async () => {
+    const host = hostProcess(projectWithHost())
+    await host.start()
+    await expect(host.searchWechat('fixture-read-issue', new AbortController().signal))
+      .resolves.toEqual({ status: 'read', issue: { step: 'searchField', reason: 'missing' } })
+  })
+
+  it('asks the originating WeChat window once and correlates its consent to the request', async () => {
+    const host = hostProcess(projectWithHost())
+    await host.start()
+    const approve = vi.fn(async () => true)
+    await expect(host.searchWechat('fixture-approval', new AbortController().signal, undefined, approve))
+      .resolves.toMatchObject({ status: 'partial', textIncomplete: true })
+    expect(approve).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the current image diagnostic and ignores late progress from the previous search', async () => {
+    const host = hostProcess(projectWithHost())
+    await host.start()
+    const signal = new AbortController().signal
+    await host.searchWechat('fixture-search', signal)
+    const progress = vi.fn()
+    await expect(host.searchWechat('fixture-image-issue', signal, progress)).resolves.toEqual({
+      status: 'read', issue: { step: 'imageFolder', reason: 'timedOut', target: 'Fixture chat', code: 'WECHAT_CONTROL_TIMEOUT' },
+    })
+    expect(progress.mock.calls).toEqual([['imageFolder']])
+  })
+
+  it('returns private WeChat results by request ID and cancels without affecting later requests', async () => {
+    const host = hostProcess(projectWithHost())
+    await host.start()
+    const controller = new AbortController()
+    const pending = host.searchWechat('fixture-cancel', controller.signal)
+    controller.abort()
+    await expect(pending).rejects.toHaveProperty('name', 'AbortError')
+    const progress = vi.fn()
+    await expect(host.searchWechat('fixture-search', new AbortController().signal, progress)).resolves.toEqual({
+      status: 'partial', textIncomplete: true, count: true,
+      coverage: [{ conversation: 'Fixture chat', from: '2026-12-01', to: '2026-12-03' }],
+      findings: [{ conversation: 'Fixture chat', date: '2026-12-02', state: 'planned',
+        description: 'Drop off at school', actor: null, times: ['2026-12-01 22:05'] }],
+    })
+    expect(progress.mock.calls).toEqual([['readingHistory']])
+  })
+
   it('retains the announced run identity when startup fails before readiness', async () => {
     const runtime = projectWithHost(`
 process.once('message', message => {

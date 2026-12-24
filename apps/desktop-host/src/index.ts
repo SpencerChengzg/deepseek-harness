@@ -17,6 +17,7 @@ import { installPlatformSessionPublisher } from './platform-session.ts'
 import { installOperationDiagnostics } from './operation-diagnostics.ts'
 import { DesktopAuthenticationEnd, receiveDesktopSecret } from './authentication.ts'
 import * as DesktopAuthentication from '@deepseek-ai/dsh-host-authentication-desktop'
+import type {} from '@deepseek-ai/dsh-wechat-search'
 
 async function main(): Promise<void> {
   const runId = randomUUID() as PluginOperationRunId
@@ -66,13 +67,21 @@ async function main(): Promise<void> {
   let stopping: Promise<void> | undefined
   const dragReads = new Map<number, AbortController>()
   const dragTasks = new Set<Promise<void>>()
+  let wechat: {
+    requestId: number
+    controller: AbortController
+    task: Promise<void>
+    approval: { id: number; resolve: (allowed: boolean) => void } | undefined
+  } | undefined
   const control: {
     updateTasks?: ReturnType<typeof installDesktopUpdateTaskControl>
     quitInspection?: ReturnType<typeof installDesktopQuitInspection>
   } = {}
   const stop = (): Promise<void> => stopping ??= (async () => {
     for (const abort of dragReads.values()) abort.abort()
+    wechat?.controller.abort()
     await Promise.allSettled(dragTasks)
+    await wechat?.task
     // Startup failure is reported by main; shutdown only owns a tree that booted.
     const running = await application.catch(() => undefined)
     await running?.shutdown.shutdown(0)
@@ -85,6 +94,63 @@ async function main(): Promise<void> {
   process.on('message', (message: unknown) => {
     if (typeof message !== 'object' || message === null || !('type' in message)) return
     if (message.type === 'shutdown') { void stop(); return }
+    if (message.type === 'wechat-cancel') {
+      if (wechat !== undefined && 'requestId' in message && wechat.requestId === message.requestId) wechat.controller.abort()
+      return
+    }
+    if (message.type === 'wechat-approval-answer') {
+      const approval = wechat?.approval
+      if (approval && 'requestId' in message && wechat?.requestId === message.requestId
+        && 'approvalId' in message && approval.id === message.approvalId && 'allowed' in message && typeof message.allowed === 'boolean') {
+        approval.resolve(message.allowed)
+      }
+      return
+    }
+    if (message.type === 'wechat-search') {
+      if (!('requestId' in message) || typeof message.requestId !== 'number' || !Number.isSafeInteger(message.requestId)
+        || !('query' in message) || typeof message.query !== 'string') return
+      const { requestId, query } = message
+      if (wechat !== undefined || stopping !== undefined) {
+        void send({ type: 'wechat-search', requestId, result: { status: 'busy' } }).catch(() => { /* The private peer disconnected. */ })
+        return
+      }
+      const controller = new AbortController()
+      let nextApprovalId = 0
+      const requestApproval = async (signal: AbortSignal): Promise<boolean> => {
+        if (wechat?.requestId !== requestId || signal.aborted) return false
+        const requestState = wechat
+        const id = ++nextApprovalId
+        const decision = Promise.withResolvers<boolean>()
+        const lifetime = AbortSignal.any([signal, AbortSignal.timeout(60_000)])
+        const cancel = () => { decision.resolve(false) }
+        requestState.approval = { id, resolve: decision.resolve }
+        lifetime.addEventListener('abort', cancel, { once: true })
+        try {
+          await send({ type: 'wechat-approval', requestId, approvalId: id })
+          return await decision.promise
+        } catch (_hostDisconnected) {
+          return false
+        } finally {
+          lifetime.removeEventListener('abort', cancel)
+          requestState.approval = undefined
+        }
+      }
+      const reportProgress = (stage: import('@deepseek-ai/dsh-wechat-search').WechatProgress): void => {
+        if (!controller.signal.aborted) {
+          void send({ type: 'wechat-progress', requestId, stage }).catch(() => { /* The private peer disconnected. */ })
+        }
+      }
+      const task = application.then(({ ctx }) => {
+        const plugin = ctx.get('wechatSearch')
+        return plugin?.search(query, controller.signal, reportProgress, requestApproval) ?? { status: 'disabled' }
+      }, () => ({ status: 'disabled' }))
+        .catch(() => ({ status: controller.signal.aborted ? 'cancelled' : 'read' }))
+        .then(result => send({ type: 'wechat-search', requestId, result }))
+        .catch(() => { /* The private peer disconnected. */ })
+        .finally(() => { wechat = undefined })
+      wechat = { requestId, controller, task, approval: undefined }
+      return
+    }
     if (message.type === 'file-drag-cancel') {
       if ('requestId' in message && typeof message.requestId === 'number') dragReads.get(message.requestId)?.abort()
       return
@@ -165,6 +231,15 @@ async function main(): Promise<void> {
   const url = `${ctx.webServer.protocol}//127.0.0.1:${String(ctx.webServer.port)}/`
   const injections = ctx.webServer.collectIndexInjections(admission.peer)
   if (!canPublish()) return
+  ctx.inject(['wechatSearch'], (scope) => {
+    scope.effect(() => {
+      void send({ type: 'wechat-capability', available: true }).catch(() => { /* The private peer disconnected. */ })
+      return () => {
+        wechat?.controller.abort()
+        void send({ type: 'wechat-capability', available: false }).catch(() => { /* The private peer disconnected. */ })
+      }
+    })
+  })
   process.send?.({ type: 'ready', url, injections }, (error) => { if (error !== null) console.error(error) })
 }
 

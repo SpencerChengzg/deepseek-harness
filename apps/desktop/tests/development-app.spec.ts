@@ -21,3 +21,11 @@ it.skipIf(process.platform === 'win32')('passes literal workspace paths and cold
   expect(result.trimEnd().split('\n')).toEqual([home, '1', '0', '--inspect=127.0.0.1:9229',
     '--remote-debugging-port=9222', `--user-data-dir=${join(root, 'browser data')}`, root, '--test-launch-argument'])
 })
+
+it('omits debug endpoints when the development launcher enables private WeChat search', () => {
+  const launcher = developmentLauncher({ electron: '/electron', appRoot: '/app', directory: '/app',
+    home: '/home', userData: '/data', mainPort: 9229, rendererPort: 9222, hostPort: 9230,
+    openDevtools: '0', privateWechat: true }, '/bundle')
+  expect(launcher).not.toMatch(/--inspect|--remote-debugging/u)
+  expect(launcher).toContain("export DSH_DESKTOP_HOST_INSPECT_PORT=''")
+})

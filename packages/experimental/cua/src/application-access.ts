@@ -130,10 +130,12 @@ export class ApplicationAccess {
    * @param identity Platform-provided application or process-instance identity.
    * @param signal Calling tool lifetime.
    * @param icon Native application icon for the permission card; never saved as an identity.
+   * @param approveSession Optional confirmation from the owning private Desktop window.
    * @returns Completion after consent; refusals reject before launch, AX, screenshots, or input.
    */
   async select(agent: Agent, client: NativeClient, handle: CuaAppHandle,
-    identity: CuaApplicationGrant & { persistable: boolean }, signal: AbortSignal, icon?: string): Promise<void> {
+    identity: CuaApplicationGrant & { persistable: boolean }, signal: AbortSignal, icon?: string,
+    approveSession?: (signal: AbortSignal) => Promise<boolean>): Promise<void> {
     await this.withOperation(agent, client, identity, signal, signal => this.selectInOrder(agent, identity.id, async () => {
       signal.throwIfAborted()
       const observed = await this.read(identity.id, signal)
@@ -148,7 +150,11 @@ export class ApplicationAccess {
       let scope: Selection['scope'] = saved ? 'persistent' : 'session'
       if (!saved && decision?.decision === 'deny') throw this.denied(identity)
       if (client.disposed) throw new NativeError('NATIVE_CLOSED', 'Helper is closed; acquire fresh application handles')
-      if (!saved && decision?.decision !== 'allow') {
+      const needsConsent = !saved && decision?.decision !== 'allow'
+      if (needsConsent && approveSession) {
+        if (!await approveSession(signal)) throw new NativeError('APP_APPROVAL_CANCELLED', 'WeChat access was not confirmed')
+        signal.throwIfAborted()
+      } else if (needsConsent) {
         const questions = this.ctx.get('userQuestions')
         if (!questions) throw new NativeError('APP_APPROVAL_UNAVAILABLE', 'No human answerer is available for application access')
         const options = [{ label: 'Allow for this session' }, { label: 'Deny' }]

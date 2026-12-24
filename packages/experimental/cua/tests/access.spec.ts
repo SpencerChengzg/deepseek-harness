@@ -77,6 +77,20 @@ it('requires another user decision after the permission page permits asking agai
   await expect(f.access.run(f.client, handle, signal, async () => null)).rejects.toThrow('APP_ACCESS_REQUIRED')
 })
 
+it('asks the private Desktop window for a session grant and leaves a dismissed prompt retryable', async () => {
+  const f = await setup()
+  const approve = vi.fn<() => Promise<boolean>>().mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+  await expect(f.access.select(f.agent, f.client, handle, identity, signal, undefined, approve))
+    .rejects.toMatchObject({ code: 'APP_APPROVAL_CANCELLED' })
+  expect((await f.ctx.cuaAccess.applications()).blockedApps).toEqual([])
+  await f.access.select(f.agent, f.client, handle, identity, signal, undefined, approve)
+  await expect(f.access.run(f.client, handle, signal, async () => 'authorized')).resolves.toBe('authorized')
+  await f.access.select(f.agent, f.client, handle, identity, signal, undefined, approve)
+  expect(approve).toHaveBeenCalledTimes(2)
+  expect(f.answer).not.toHaveBeenCalled()
+  expect(f.grants()).toEqual([])
+})
+
 it('persists a reusable identity and revokes it before further dispatch', async () => {
   const f = await setup('Always allow')
   await f.access.select(f.agent, f.client, handle, identity, signal)

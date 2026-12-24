@@ -13,6 +13,7 @@ Installed qualification can opt into `DSH_DESKTOP_UPDATE_JOURNAL_DIR`, an absolu
 - [Fault-report verification](#verification-diagnostics)
 - [Update dialog themes](#verification-theme)
 - [Native overlay visibility](#verification-overlay)
+- [Synthetic WeChat privacy checks](#verification-wechat)
 - [Evidence](#verification-evidence)
 - [Manual walkthrough](#verification-interactive)
 - [Open verification](#verification-open)
@@ -54,6 +55,14 @@ apps/desktop/.desktop-build/targets/mac-arm64/electron/Electron.app/Contents/Mac
 ```
 
 The fixture owns a unique profile and writes `result.json` under `.desktop-build/qualification/update-overlay-*`. It checks visible and hidden owners, absence of native child windows, retention of a separate control window’s focus after owner visibility notifications, and view/input cleanup including owner destruction. It uses no network, product login, or dsh Host. It qualifies the in-window carrier, not the full first-login or installation flow.
+
+<a id="verification-wechat"></a>
+
+## Synthetic WeChat privacy checks
+
+From the repository root, run `pnpm exec vitest run apps/desktop/tests/wechat-private-synthetic.spec.ts`. The fixture uses a private Node IPC child, a detached Session and the ordinary DeepSeek adapter pointed at an isolated loopback receiver. It checks that a normal message reaches both the model request and the Session-log field, that synthetic private data reaches neither, and that replacing the synthetic preview or losing its frame identity prevents a model call. The fixture substitutes the Electron caller, WeChat capture and local model. It uses no real account or chat data.
+
+Synthetic previews do not exercise the WeChat Save panel. Follow the [source setup](../../../packages/experimental/wechat-search/README.md), submit through the application menu and check facts unique to the original image, source times and coverage notices. See `host-process.spec.ts` for request-specific progress and errors and `development-signing.spec.ts` for identity reuse.
 
 <a id="verification-interactive"></a>
 

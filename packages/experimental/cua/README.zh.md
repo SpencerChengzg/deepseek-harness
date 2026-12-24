@@ -79,6 +79,8 @@ Computer Use 详情页的权限卡片、组件列表和来源信息使用 l3 边
 
 本插件没有配置字段。
 
+在 macOS 上，Desktop 的私有微信搜索复用原生应用授权，并在读取期间独占提供方。该入口只允许选择微信、观察窗口、操作已观察到的控件，以及在已观察的微信窗口内纵向滚动。请求和结果不会进入 CUA 工具事件。私有截图调用会被拒绝。私有图片导出流程除操作已观察控件外，只可使用发往已选微信应用的 Return、Escape、Command+S（保存）和 Command+Shift+G（前往文件夹）。
+
 -----
 
 <a id="understand-the-implementation"></a>

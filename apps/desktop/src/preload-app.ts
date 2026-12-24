@@ -65,6 +65,15 @@ function createProductApi(): DshDesktopProductApi {
         return () => { ipcRenderer.off(DESKTOP_IPC.shortcutsChanged, handle) }
       },
     },
+    plugins: {
+      onOpen(listener) {
+        const handle = (_event: Electron.IpcRendererEvent, packageName: unknown): void => {
+          listener(typeof packageName === 'string' ? packageName : undefined)
+        }
+        ipcRenderer.on(DESKTOP_IPC.openPlugins, handle)
+        return () => { ipcRenderer.off(DESKTOP_IPC.openPlugins, handle) }
+      },
+    },
     updates: {
       channels: {
         get: () => ipcRenderer.invoke(DESKTOP_IPC.updatesChannelGet) as Promise<DesktopChannelState>,

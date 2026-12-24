@@ -1,0 +1,19 @@
+:root, [data-theme="light"] {
+  --doc-brand: #4176e6;
+  --doc-brand-strong: #2858bc;
+  --doc-brand-soft: #edf3ff;
+  --doc-bg: #f9fafb;
+  --doc-surface: #fff;
+  --doc-text: #1b1b1c;
+  --doc-radius: 20px;
+  --doc-radius-sm: 8px;
+  --doc-font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif;
+}
+
+[data-theme="dark"] {
+  --doc-brand: #8eb2fe;
+  --doc-brand-strong: #b4ccff;
+  --doc-bg: #1b1b1c;
+  --doc-surface: #262729;
+  --doc-text: #f4f5f7;
+}

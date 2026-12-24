@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>搜索微信 · 交互原型</title>
+<link rel="stylesheet" href="../../../_ui/base.css">
+<style>
+  .transcript { flex: 1; padding-top: 32px; padding-bottom: 32px; }
+  .main { width: min(100%, 580px); margin: 24px auto; }
+  .response { padding-inline: 12px; overflow-wrap: anywhere; }
+  .response h2 { font-size: 18px; margin: 0 0 12px; }
+  .response p { margin-block: 0 12px; }
+  .response ol { padding-left: 22px; margin: 0 0 16px; }
+  .response li + li { margin-top: 8px; }
+  .response .actions { margin-top: 16px; }
+  .scope, summary, .source { color: var(--muted); }
+  summary { cursor: pointer; width: fit-content; }
+  .composer { padding-bottom: 24px; }
+  .composer form { display: grid; gap: 12px; }
+  .composer .actions { justify-content: flex-end; }
+  textarea { width: 100%; min-height: 62px; resize: vertical; padding: 8px; border: 0; background: var(--subtle); color: var(--text); border-radius: 8px; }
+</style>
+  <main class="main">
+    <header class="topbar">
+      <h1>搜索微信</h1>
+      <label class="prototype">合成演示
+        <select id="scenario">
+          <option value="default">输入查询</option>
+          <option value="invalid">日期无效</option>
+          <option value="login">等待微信登录</option>
+          <option value="approval">微信访问授权</option>
+          <option value="accessibility">辅助功能权限</option>
+          <option value="loading">读取历史</option>
+          <option value="imagePreview">打开预览</option>
+          <option value="imageSave">另存为</option>
+          <option value="imageFolder">选择目录</option>
+          <option value="imageFile">保存解码</option>
+          <option value="imageModel">本机识别</option>
+          <option value="summarizing">汇总结果</option>
+          <option value="result" selected>搜索结果</option>
+          <option value="empty">无匹配</option>
+          <option value="partial">部分结果</option>
+          <option value="read-error">读取失败</option>
+          <option value="ollama-error">Ollama 不可达</option>
+          <option value="image-error">模型无法处理图片</option>
+          <option value="denied">授权被拒绝</option>
+          <option value="cancelled">已取消</option>
+        </select>
+      </label>
+    </header>
+    <div class="column composer">
+      <form id="composer" class="card">
+        <textarea id="query" aria-label="微信搜索请求" rows="2" required>查旅伴最近一个月的文字和图片，找出发车时间。</textarea>
+        <div class="actions"><button class="primary" id="send">搜索</button></div>
+      </form>
+    </div>
+    <div class="column transcript">
+      <div class="response" id="response" role="status" aria-live="polite"></div>
+    </div>
+  </main>
+
+<template id="default"></template>
+<template id="invalid"><p>开始日期不能晚于结束日期。</p></template>
+<template id="login"><div class="card"><p>请在微信客户端登录，然后继续搜索。</p><div class="actions"><button class="primary" data-next="loading">继续搜索</button><button data-next="cancelled">取消</button></div></div></template>
+<template id="approval"><div class="card"><p>允许 DeepSeek 在微信中搜索本次查询相关的聊天消息？</p><div class="actions"><button class="primary" data-next="loading">允许</button><button data-next="denied">拒绝</button></div></div></template>
+<template id="accessibility"><div class="card"><p>请在 macOS 系统设置中为电脑操作启用辅助功能权限，然后继续搜索。</p><div class="actions"><button data-settings>打开系统设置</button><button class="primary" data-next="loading">继续搜索</button><button data-next="cancelled">取消</button></div></div></template>
+<template id="loading"><p>正在读取微信聊天记录…</p><button data-next="cancelled">取消</button></template>
+<template id="imagePreview"><p>正在从聊天记录打开图片…</p><button data-next="cancelled">取消</button></template>
+<template id="imageSave"><p>正在打开另存为窗口…</p><button data-next="cancelled">取消</button></template>
+<template id="imageFolder"><p>正在选择临时目录…</p><button data-next="cancelled">取消</button></template>
+<template id="imageFile"><p>正在保存并解码原图…</p><button data-next="cancelled">取消</button></template>
+<template id="imageModel"><p>本机模型正在识别图片…</p><button data-next="cancelled">取消</button></template>
+<template id="summarizing"><p>本机 Ollama 正在总结匹配的记录…</p><button data-next="cancelled">取消</button></template>
+<template id="empty"><p>在已读取的记录中未找到匹配信息。</p></template>
+<template id="partial">
+  <p>部分文字记录未能核实。未能确认图片内容。</p>
+  <p class="scope">旅伴 · 读到的文字日期为 12 月 14 日至 20 日</p>
+</template>
+<template id="result">
+  <p>已检索导出的图片，过期或无法读取的图片可能缺失。</p>
+  <p class="scope">旅伴 · 读到的文字日期为 12 月 14 日至 20 日</p>
+  <ul><li>12 月 19 日 · 事实 · 订单显示发车时间为 16:00（旅伴 · 12 月 17 日 10:24）</li></ul>
+</template>
+<template id="read-error"><p>选择临时目录失败。本次操作等待超时。目标聊天：旅伴。诊断码：WECHAT_CONTROL_TIMEOUT。关闭目录选择窗口，重试期间请勿切换窗口。</p></template>
+<template id="ollama-error"><p>请检查本机 Ollama 的安装版本和模型标签后重试。</p></template>
+<template id="image-error"><p>使用本机模型识别图片失败。目标聊天：旅伴。确认本机模型正在运行且支持图片输入。</p></template>
+<template id="denied"><p>微信访问未授权，本次搜索已结束。</p></template>
+<template id="cancelled"><p>已取消微信搜索。</p></template>
+
+<script>
+  const scenario = document.querySelector('#scenario');
+  const response = document.querySelector('#response');
+  const query = document.querySelector('#query');
+  const send = document.querySelector('#send');
+  const waiting = new Set(['login', 'approval', 'accessibility', 'loading', 'imagePreview', 'imageSave', 'imageFolder', 'imageFile', 'imageModel', 'summarizing']);
+
+  function show(state) {
+    scenario.value = state;
+    response.replaceChildren(document.getElementById(state).content.cloneNode(true));
+    send.disabled = waiting.has(state);
+    query.readOnly = send.disabled;
+  }
+
+  scenario.addEventListener('change', () => show(scenario.value));
+  document.querySelector('#composer').addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (send.disabled) return;
+    show('loading');
+  });
+  response.addEventListener('click', (event) => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    if (button.hasAttribute('data-settings')) {
+      window.alert('静态演示。正式流程会打开对应的 macOS 权限设置。');
+      return;
+    }
+    if (button.dataset.next) {
+      show(button.dataset.next);
+      const nextAction = response.querySelector('button');
+      (nextAction || query).focus();
+    }
+  });
+  show(scenario.value);
+</script>
+</html>

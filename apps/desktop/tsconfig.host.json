@@ -39,6 +39,9 @@
       "path": "../../packages/boot/plugin-manager"
     },
     {
+      "path": "../../packages/experimental/wechat-search"
+    },
+    {
       "path": "../../packages/util/file-drag"
     },
     {

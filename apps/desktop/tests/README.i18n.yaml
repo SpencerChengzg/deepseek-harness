@@ -9,8 +9,8 @@
   en: 94559f431b0b2151
   zh: 1a22166a2bc59686
 /desktop-local-verification/table-of-contents:
-  en: fa9e3048995c0e3c
-  zh: ef30232afa4ba125
+  en: b892675688ca5740
+  zh: 2ffd2c843f710088
 /desktop-local-verification/fault-report-verification:
   en: a418eb04ce93b1ee
   zh: 1ec04872a66ce1b7
@@ -18,8 +18,11 @@
   en: d086c3b38ce623f1
   zh: 8327c31092f5f174
 /desktop-local-verification/native-overlay-visibility:
-  en: 6f4de4503748f3e2
-  zh: 648370375f16e463
+  en: 12cce255c4a578fa
+  zh: baac9658b8c64d16
+/desktop-local-verification/synthetic-wechat-privacy-checks:
+  en: e11ccd5372f4c5b6
+  zh: 942a0c4476712900
 /desktop-local-verification/manual-walkthrough:
   en: 1f333416e5a3fef1
   zh: fe0f30418db59cb0
