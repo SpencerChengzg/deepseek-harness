@@ -35,7 +35,7 @@ DSH_WECHAT_SEARCH=1 pnpm run dev:desktop
 1. Enable Computer Use under **Plugins** in Desktop. In **Add plugin**, paste the absolute path printed above, install the package and enable WeChat search. Desktop manages its own profile. The environment variable turns off debug endpoints and does not install plugins.
 2. Quit the development app completely. Run `DSH_WECHAT_SEARCH=1 pnpm run start:desktop` from the same repository root. With Computer Use selected, the launcher prepares or reuses a local signing identity. Each developer has their own key. Keep certificates and development directories private. After changing source files, rebuild with the earlier `dev:desktop` command.
 3. Sign in to WeChat and open a workspace conversation. Choose **Search WeChat** from the macOS application menu. If prompted, grant Accessibility to the Computer Use helper and confirm WeChat access in the search window. Screen Recording is unnecessary. If the menu item is missing, check both plugins and the launch environment variable.
-4. Choose a test chat visible in the sidebar with a departure time shown only in an order image and a text message without the answer. Substitute its name in the example below and submit in the private search window. Check image recognition progress, the time and its source. See the [acceptance plan](../../../mai-specs/999-wechat-search-summary/test/TEST_PLAN.md) for additional cases.
+4. Choose a chat in the WeChat sidebar. In **Search WeChat**, enter the chat name and describe the text or image you want to find. Submit the query and check the result and its source against the original message. See the [acceptance plan](../../../mai-specs/999-wechat-search-summary/test/TEST_PLAN.md) for more scenarios.
 
 ### Search and troubleshooting
 
@@ -45,7 +45,7 @@ The search dialog shows the active stage and elapsed time while a query runs. Wh
 
 Chat selection uses the observed sidebar names and current chat title, prefers an exact name, then accepts a unique match that ignores letter case. Ambiguous names require the exact spelling. Without a named chat, the reader takes up to five visible sidebar entries and flags limited coverage.
 
-For example, enter “Search text and pictures in Travel group over the past month for the departure time.” The range includes both endpoints and applies to local message dates. A travel date on a ticket can differ from the source message date. The displayed range gives the earliest and latest observed messages.
+Try “Find text or images about [topic] in [chat name].” Replace the placeholders with your own topic and chat name. An optional date range applies to local message dates and includes both endpoints. The displayed range gives the earliest and latest observed messages.
 
 The dialog identifies the failed operation, cause, target chat and diagnostic code when available, with a recovery step. Image diagnostics distinguish opening the preview, opening Save As, selecting a folder, saving and decoding the file, and local recognition. Native error text stays private. Resubmitting clears the previous notice, summary and sources.
 
