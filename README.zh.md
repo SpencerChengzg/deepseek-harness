@@ -2,6 +2,35 @@
 
 [English](README.md) | 中文
 
+## 作业入口 · 微信搜索插件
+
+作业分支为 [`my-ai-infra-test`](https://github.com/SpencerChengzg/deepseek-harness/tree/my-ai-infra-test)。插件在 macOS 版 DSH 中搜索微信聊天文字和图片，用本机 Ollama 汇总结果，并标注来源消息的时间。
+
+- **插件成果** [安装与首次查询](packages/experimental/wechat-search/README.zh.md) · [插件源码](packages/experimental/wechat-search/src) · [自动化测试](packages/experimental/wechat-search/tests)
+- **SDD 过程文档** [作业概述](mai-specs/999-wechat-search-summary/BRIEF.md) · [产品需求](mai-specs/999-wechat-search-summary/spec/PRD.md) · [交互原型](mai-specs/999-wechat-search-summary/spec/prototype/index.html) · [技术设计](mai-specs/999-wechat-search-summary/design/TECH_DESIGN.md) · [设计评审](mai-specs/999-wechat-search-summary/review/design_review.md) · [测试计划](mai-specs/999-wechat-search-summary/test/TEST_PLAN.md)
+
+在 Apple 芯片 Mac 上安装微信、Xcode 命令行工具、Node.js 26.13.1 和 pnpm 11.28.5。按插件安装说明准备 Ollama 0.40.25 和 `qwen3.8:27b-mlx`，再运行以下命令。
+
+```sh
+git clone --branch my-ai-infra-test https://github.com/SpencerChengzg/deepseek-harness.git
+cd deepseek-harness
+pnpm install --frozen-lockfile
+pnpm --filter @deepseek-ai/dsh-desktop exec install-electron
+printf '%s\n' "$PWD/packages/experimental/wechat-search"
+DSH_WECHAT_SEARCH=1 pnpm run dev:desktop
+```
+
+在 DSH「插件」中启用 Computer Use，用上面打印的绝对路径添加并启用「微信搜索」。按 ⌘Q 退出 DSH，再从仓库根目录执行自检并重启。
+
+```sh
+pnpm --filter @deepseek-ai/dsh-wechat-search run verify:local
+DSH_WECHAT_SEARCH=1 pnpm run start:desktop
+```
+
+自检使用合成文字和图片。要验证真实搜索，请登录微信，打开 DSH 工作区会话，从应用菜单选择**搜索微信**，按提示授权。输入微信侧栏可见的聊天名称和主题，核对结果与原消息的内容及时间。
+
+## DSH 项目简介
+
 DeepSeek Harness（`dsh`）是由 [DeepSeek AI](https://deepseek.com) 开发的开源 agent harness（智能体框架）。
 
 它构建于**一切皆插件**的架构之上，由 [Cordis](https://github.com/cordiverse/cordis) 驱动，其设计参见论文 [_A Programming Paradigm for Spatiotemporal Composability_](https://arxiv.org/abs/2608.25512)。

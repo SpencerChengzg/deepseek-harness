@@ -2,6 +2,35 @@
 
 English | [中文](README.zh.md)
 
+## Assignment · WeChat search plugin
+
+The assignment is on the [`my-ai-infra-test` branch](https://github.com/SpencerChengzg/deepseek-harness/tree/my-ai-infra-test). The plugin searches WeChat text and images in DSH on macOS. A local Ollama model summarizes matches with source message timestamps.
+
+- **Plugin** [Setup and first search](packages/experimental/wechat-search/README.md) · [Plugin source](packages/experimental/wechat-search/src) · [Automated tests](packages/experimental/wechat-search/tests)
+- **SDD artifacts** [Brief](mai-specs/999-wechat-search-summary/BRIEF.md) · [PRD](mai-specs/999-wechat-search-summary/spec/PRD.md) · [Prototype](mai-specs/999-wechat-search-summary/spec/prototype/index.html) · [Technical design](mai-specs/999-wechat-search-summary/design/TECH_DESIGN.md) · [Design review](mai-specs/999-wechat-search-summary/review/design_review.md) · [Test plan](mai-specs/999-wechat-search-summary/test/TEST_PLAN.md)
+
+On an Apple silicon Mac, install WeChat, Xcode Command Line Tools, Node.js 26.13.1 and pnpm 11.28.5. Follow the plugin setup guide to prepare Ollama 0.40.25 and `qwen3.8:27b-mlx`, then run these commands.
+
+```sh
+git clone --branch my-ai-infra-test https://github.com/SpencerChengzg/deepseek-harness.git
+cd deepseek-harness
+pnpm install --frozen-lockfile
+pnpm --filter @deepseek-ai/dsh-desktop exec install-electron
+printf '%s\n' "$PWD/packages/experimental/wechat-search"
+DSH_WECHAT_SEARCH=1 pnpm run dev:desktop
+```
+
+In DSH **Plugins**, enable Computer Use, then add and enable WeChat search using the printed absolute path. Quit DSH with ⌘Q, then check the plugin and restart from the repository root.
+
+```sh
+pnpm --filter @deepseek-ai/dsh-wechat-search run verify:local
+DSH_WECHAT_SEARCH=1 pnpm run start:desktop
+```
+
+The check uses synthetic text and an image. To verify a live search, sign in to WeChat, open a DSH workspace conversation, choose **Search WeChat** from the application menu and follow the permission prompts. Enter a chat name visible in the WeChat sidebar and a topic, then compare the result and timestamp with the original message.
+
+## About DSH
+
 DeepSeek Harness (`dsh`) is an open-source agent harness developed by [DeepSeek AI](https://deepseek.com).
 
 It is built on an **everything-is-a-plugin** architecture and powered by [Cordis](https://github.com/cordiverse/cordis), whose design is described in [_A Programming Paradigm for Spatiotemporal Composability_](https://arxiv.org/abs/2608.25512).
